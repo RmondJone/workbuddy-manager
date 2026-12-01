@@ -17,8 +17,9 @@ services:
   workbuddy-manager:
     build:
       context: .
-      # 构建期使用宿主机网络（避免部分服务器网桥 DNS / NAT 不通导致 apk/pip/npm 超时）
-      network: ${WB_BUILD_NETWORK:-host}
+      # 若服务器网桥 DNS / NAT 不通，可取消注释（需配合 COMPOSE_BAKE=false 使用，否则 bake 会拦截 host 权限），
+      # 或先执行 `docker build --network=host -t workbuddy-manager:latest .` 再 `docker compose up -d --no-build`
+      # network: host
       # 可选：Alpine 软件源镜像（镜像基于 python:3.12-alpine）。
       # 官方源（dl-cdn.alpinelinux.org）国内偶有卡顿，填 mirrors.aliyun.com 可绕开。
       #   docker compose build --build-arg ALPINE_MIRROR=mirrors.aliyun.com
