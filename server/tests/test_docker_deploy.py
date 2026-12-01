@@ -1731,16 +1731,22 @@ class BundledUpstreamAssetsTest(unittest.TestCase):
         self.assertIn('workbuddy2api', svcs, '缺上游服务就还是「只起了一半」')
         mgr, up = svcs['workbuddy-manager'], svcs['workbuddy2api']
 
-        self.assertEqual(mgr['environment']['WB2API_BASE'], 'http://workbuddy2api:7863',
-                         '同网络里要用服务名，不能用 host.docker.internal')
+        self.assertEqual(mgr.get('network_mode'), 'host',
+                         '管理端应使用宿主机网络（network_mode: host）')
+        self.assertEqual(up.get('network_mode'), 'host',
+                         '上游应使用宿主机网络（network_mode: host）')
+        self.assertIn('127.0.0.1:7863', str(mgr['environment']['WB2API_BASE']),
+                      'host 模式下应通过本机回环 127.0.0.1:7863 访问上游')
         self.assertNotIn('build', mgr, '管理端应直接拉取预构建镜像，不再本地构建')
         self.assertNotEqual(mgr.get('pull_policy'), 'build',
                             '不应设 pull_policy: build，否则 up -d 仍会触发本地编译')
         self.assertIn('guohanlin/workbuddy-manager:latest', str(mgr.get('image', '')),
                       '管理端默认应指向 guohanlin/workbuddy-manager:latest')
         self.assertEqual(str(mgr['environment'].get('WB_MANAGER_PORT')), '7800')
-        self.assertTrue(any('7800:7800' in str(p) for p in (mgr.get('ports') or [])),
-                        '管理端对外端口应映射 7800')
+        self.assertEqual(str(mgr['environment'].get('WB_MANAGER_HOST')),
+                         '${WB_MANAGER_HOST:-127.0.0.1}',
+                         'host 模式下应默认只监听本机回环')
+        self.assertNotIn('ports', mgr, 'host 模式下禁止声明 ports')
         self.assertIn('7800', ' '.join(mgr['healthcheck']['test']),
                       'healthcheck 应探测 7800，否则上游 depends_on 会一直卡在 unhealthy')
         self.assertEqual(mgr['environment']['WB_UPSTREAM_CONFIG'],
@@ -1755,7 +1761,8 @@ class BundledUpstreamAssetsTest(unittest.TestCase):
                          '要用 entrypoint 覆盖：镜像 ENTRYPOINT 已带 -config，写 command '
                          '只会变成追加参数，读到的还是镜像内那份示例配置')
         self.assertNotIn('command', up, 'entrypoint 已经给出完整命令，别再写 command')
-        self.assertNotIn('ports', up, '7863 不该发布到宿主，同网络访问即可')
+        self.assertNotIn('ports', up, 'host 模式下禁止声明 ports')
+        self.assertNotIn('expose', up, 'host 模式下无需声明 expose')
         self.assertIn('condition', up.get('depends_on', {}).get('workbuddy-manager', {}),
                       '上游要等管理端健康后再起：config.json 由管理端首次生成')
         for vol in mgr['volumes']:

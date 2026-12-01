@@ -23,14 +23,22 @@ services:
     # 这个 restart 策略是容器版「一键更新」能生效的前提：
     # 更新完成后容器内的进程会退出，靠它用新代码重新拉起。
     restart: unless-stopped
+    # 直接使用宿主机网络栈：避免桥接网络下 DNS/转发/NAT 导致容器无法访问外部网络。
+    # 注意：host 模式下不能再声明 ports 与 extra_hosts，监听地址由 WB_MANAGER_HOST /
+    # WB_MANAGER_PORT 控制；如需在无反向代理时放开外部直连，在 .env 设 WB_MANAGER_HOST=0.0.0.0。
+    network_mode: host
     environment:
       TZ: Asia/Shanghai
+      # 监听地址与端口（host 模式下直接绑定宿主机网卡）：
+      # 默认只监听本机 127.0.0.1:7800，须配合反向代理使用；
+      # 若确需从别的机器直接访问，可在 .env 中设 WB_MANAGER_HOST=0.0.0.0，但请确保有 HTTPS 与访问控制。
+      WB_MANAGER_HOST: ${WB_MANAGER_HOST:-127.0.0.1}
+      WB_MANAGER_PORT: ${WB_MANAGER_PORT:-7800}
       # 首启管理员密码；不设（或留空）则随机生成并打印到日志（推荐首启后立即改）
       WB_ADMIN_PASSWORD: ${WB_ADMIN_PASSWORD:-}
-      # 上游地址：若上游与本品在同一 compose 网络，用服务名；否则填宿主机地址
-      #   - 同网络（推荐）：http://workbuddy2api:7863
-      #   - 用宿主机 Docker 网关：http://host.docker.internal:7863
-      WB2API_BASE: http://host.docker.internal:7863
+      # 上游地址：host 模式下与宿主机共享回环网络，直接访问 127.0.0.1:7863 即可；
+      # 若上游不在本机，可在 .env 中通过 WB2API_BASE 覆盖。
+      WB2API_BASE: ${WB2API_BASE:-http://127.0.0.1:7863}
       # 可选：子路径部署前缀，必须与上面 build.args.BASE_PATH 完全一致（留空则都不填）。
       # 服务端用它补回响应里漏掉的站内地址，并在反代保留前缀时把前缀剥掉。
       # 详见 deploy/README.md 的「子路径部署」。
@@ -75,11 +83,8 @@ services:
       # 与 `stat -c '%g' ./data` 的两个数字（群晖上常见 1026 / 100）。
       PUID: ${PUID:-}
       PGID: ${PGID:-}
-    ports:
-      # **只监听本机**：管理端必须藏在反向代理之后。
-      # 若确需直接从别的机器访问，改成 "7800:7800"，但请先确保有 HTTPS 与访问控制——
-      # 管理端持有全部账号凭据，直接暴露到公网是被打穿的常见原因。
-      - "127.0.0.1:7800:7800"
+    # host 模式下禁止与网络端口映射 ports / extra_hosts 混用，监听地址已由上面的
+    # WB_MANAGER_HOST（默认 127.0.0.1）与 WB_MANAGER_PORT（默认 7800）控制。
     volumes:
       # 数据库、日志、更新状态、上游版本固定标记都在这里。
       # 必须持久化，否则重建容器会丢失统计与审计记录。
@@ -148,9 +153,6 @@ services:
     # group_add:
     #   - "${DOCKER_GID:-999}"
 
-    extra_hosts:
-      # 让容器能通过 host.docker.internal 访问宿主机上的上游
-      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7800/api/healthz"]
       interval: 30s

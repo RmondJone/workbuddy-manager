@@ -33,17 +33,22 @@ services:
     image: ${WB_MANAGER_IMAGE:-guohanlin/workbuddy-manager:latest}
     container_name: workbuddy-manager
     restart: unless-stopped
+    # 直接使用宿主机网络栈：避免桥接网络下无法访问外部网络；
+    # host 模式下不能再声明 ports，监听地址由 WB_MANAGER_HOST / WB_MANAGER_PORT 控制。
+    network_mode: host
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      # 默认只监听本机 127.0.0.1:7800，须配合反向代理使用；
+      # 若确需外部直接访问，在 .env 设 WB_MANAGER_HOST=0.0.0.0。
+      WB_MANAGER_HOST: ${WB_MANAGER_HOST:-127.0.0.1}
       WB_MANAGER_PORT: "7800"
       # 单根布局：数据、上游配置、账号目录都在同一条挂载下（见下面 volumes）。
       # 这三项必须一起给，缺一个就会有一半功能落在空目录上。
       WB_DATA_DIR: /opt/workbuddy/manager
       WB_AUTH_DIR: /opt/workbuddy/workbuddy2api/auths
       WB_UPSTREAM_CONFIG: /opt/workbuddy/workbuddy2api/config.json
-      # 用**服务名**而不是 host.docker.internal：两个容器在同一个 compose 网络里，
-      # 服务名就是稳定地址，也不依赖宿主端口是否发布。
-      WB2API_BASE: http://workbuddy2api:7863
+      # host 模式下两个容器共享宿主机网络，容器服务名 DNS 不再适用，直接通过本机回环访问上游。
+      WB2API_BASE: ${WB2API_BASE:-http://127.0.0.1:7863}
       # 流式响应的「内容空闲」上限（秒，0 = 关闭，留空 = 默认 120）。
       # 上游开着保活时，逐字节读超时会被保活帧不断重置，正文不产出的请求能挂到
       # 十几分钟；这里按「距上一个数据帧」计时（工具调用增量也算活跃，纯保活不算），
@@ -78,9 +83,7 @@ services:
       PGID: "10001"
     volumes:
       - ${WB_DATA_VOLUME:-./data}:/opt/workbuddy
-    ports:
-      # 只监听本机：管理端持有全部账号凭据，必须藏在反向代理之后。
-      - "127.0.0.1:7800:7800"
+    # host 模式下禁止与 ports 混用，监听地址已由上面的 WB_MANAGER_HOST（默认 127.0.0.1）控制。
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7800/api/healthz"]
       interval: 30s
@@ -92,6 +95,8 @@ services:
     image: ${WB_UPSTREAM_IMAGE:-ghcr.io/ithtelab/workbuddy2api:latest}
     container_name: workbuddy2api
     restart: unless-stopped
+    # 与管理端一并使用宿主机网络栈，确保出网与回环互通。
+    network_mode: host
     # 等管理端健康后再起：管理端会在启动时生成 config.json 与 auths/、data/ 目录，
     # 上游晚了才有得读。反过来（先起上游）会因配置缺失反复重启。
     depends_on:
@@ -113,6 +118,6 @@ services:
       # 不像上游自带 compose 那样单独挂 config.json 文件 —— 文件不存在时 docker
       # 会把它建成**目录**，上游随即报「是目录」起不来。
       - ${WB_DATA_VOLUME:-./data}/workbuddy2api:/conf
-    # 不发布 7863：只有同一 compose 网络内的管理端需要访问它。
-    expose:
-      - "7863"
+    # host 模式下直接监听宿主机端口（由 config.json 的 listen 字段控制，默认 :7863；
+    # 若不希望 7863 对公网开放，请用宿主机防火墙拦截或在 config.json 中设为 127.0.0.1:7863），
+    # 不再使用 expose。
