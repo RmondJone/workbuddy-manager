@@ -103,6 +103,10 @@ FROM node:20-alpine AS web-builder
 
 WORKDIR /src
 
+# 可选：Alpine 软件源镜像（留空 = 官方源，失败时自动降级到 mirrors.aliyun.com）。
+# 兼容旧参数名 DEBIAN_MIRROR。
+ARG ALPINE_MIRROR=""
+ARG DEBIAN_MIRROR=""
 # 可选：npm 依赖镜像。与 Debian/PyPI 同一个成因——中国大陆访问官方 registry
 # 实测缓慢且会断。留空 = 官方源（失败时自动降级到 npmmirror）。
 #   docker compose build --build-arg NPM_REGISTRY=https://registry.npmmirror.com
@@ -121,7 +125,21 @@ RUN set -eu; \
         cp -r /src/out /dist; \
     else \
         echo "前端：工作区没有构建产物，在容器内构建（git clone 形态）"; \
-        apk add --no-cache libc6-compat; \
+        MIRROR="${ALPINE_MIRROR:-$DEBIAN_MIRROR}"; \
+        MIRROR="${MIRROR#http://}"; \
+        MIRROR="${MIRROR#https://}"; \
+        MIRROR="${MIRROR%%/*}"; \
+        if [ -n "${MIRROR}" ]; then \
+            echo "apk: 使用指定软件源 ${MIRROR}"; \
+            sed -i -E "s#(https?://)[^/]+#\1${MIRROR}#g" /etc/apk/repositories; \
+            apk add --no-cache libc6-compat; \
+        elif apk add --no-cache libc6-compat; then \
+            echo "apk: 依赖安装成功（官方源）"; \
+        else \
+            echo "apk: 官方源失败，改用 mirrors.aliyun.com 重试…" >&2; \
+            sed -i -E "s#(https?://)[^/]+#\1mirrors.aliyun.com#g" /etc/apk/repositories; \
+            apk add --no-cache libc6-compat; \
+        fi; \
         mkdir -p /build && cp -r /src/. /build/; \
         cd /build && rm -rf out .next; \
         npm_ci() { npm ci --no-audit --no-fund ${1:+--registry="$1"}; }; \
@@ -161,11 +179,20 @@ ARG PIP_INDEX_URL=""
 
 RUN set -eu; \
     MIRROR="${ALPINE_MIRROR:-$DEBIAN_MIRROR}"; \
+    MIRROR="${MIRROR#http://}"; \
+    MIRROR="${MIRROR#https://}"; \
+    MIRROR="${MIRROR%%/*}"; \
     if [ -n "${MIRROR}" ]; then \
         echo "apk: 使用指定软件源 ${MIRROR}"; \
         sed -i -E "s#(https?://)[^/]+#\1${MIRROR}#g" /etc/apk/repositories; \
-    fi; \
-    apk add --no-cache build-base libffi-dev openssl-dev
+        apk add --no-cache build-base libffi-dev openssl-dev; \
+    elif apk add --no-cache build-base libffi-dev openssl-dev; then \
+        echo "apk: 构建依赖安装成功（官方源）"; \
+    else \
+        echo "apk: 官方源失败，改用 mirrors.aliyun.com 重试…" >&2; \
+        sed -i -E "s#(https?://)[^/]+#\1mirrors.aliyun.com#g" /etc/apk/repositories; \
+        apk add --no-cache build-base libffi-dev openssl-dev; \
+    fi
 
 # build-base 仅用于「某个依赖没有 musllinux wheel」时的源码编译兜底；
 # 绝大多数情况下 pip 直接拉预编译 wheel，用不到它，但它不进最终镜像。
@@ -193,6 +220,9 @@ RUN set -eu; \
 # 只装 CLI（约 50MB 未 strip），不装 dockerd —— 我们只要控制宿主上的 docker。
 FROM alpine:3.21 AS bins
 
+# 可选：Alpine 软件源镜像（留空 = 官方源，失败时自动降级到 mirrors.aliyun.com）。
+ARG ALPINE_MIRROR=""
+ARG DEBIAN_MIRROR=""
 ARG DOCKER_CLI_VERSION=27.3.1
 ARG TARGETARCH
 # 可选：docker 静态包镜像基址。download.docker.com 走国外 CDN，国内实测很慢。
@@ -214,7 +244,21 @@ ARG COMPOSE_VERSION=v2.40.3
 ARG COMPOSE_URL_PREFIX=""
 # 下载后会 strip 掉这两个 Go 二进制的调试符号（对功能无影响，显著减小镜像）。
 RUN set -eux; \
-    apk add --no-cache curl binutils su-exec shadow; \
+    MIRROR="${ALPINE_MIRROR:-$DEBIAN_MIRROR}"; \
+    MIRROR="${MIRROR#http://}"; \
+    MIRROR="${MIRROR#https://}"; \
+    MIRROR="${MIRROR%%/*}"; \
+    if [ -n "${MIRROR}" ]; then \
+        echo "apk: 使用指定软件源 ${MIRROR}"; \
+        sed -i -E "s#(https?://)[^/]+#\1${MIRROR}#g" /etc/apk/repositories; \
+        apk add --no-cache curl binutils; \
+    elif apk add --no-cache curl binutils; then \
+        echo "apk: 工具安装成功（官方源）"; \
+    else \
+        echo "apk: 官方源失败，改用 mirrors.aliyun.com 重试…" >&2; \
+        sed -i -E "s#(https?://)[^/]+#\1mirrors.aliyun.com#g" /etc/apk/repositories; \
+        apk add --no-cache curl binutils; \
+    fi; \
     case "${TARGETARCH:-$(uname -m)}" in \
         amd64 | x86_64)  DOCKER_ARCH=x86_64;  COMPOSE_ARCH=x86_64 ;; \
         arm64 | aarch64) DOCKER_ARCH=aarch64; COMPOSE_ARCH=aarch64 ;; \
@@ -286,11 +330,20 @@ ARG TZ=""
 # `restart: unless-stopped` 下无限重启（issue #473）。
 RUN set -eu; \
     MIRROR="${ALPINE_MIRROR:-$DEBIAN_MIRROR}"; \
+    MIRROR="${MIRROR#http://}"; \
+    MIRROR="${MIRROR#https://}"; \
+    MIRROR="${MIRROR%%/*}"; \
     if [ -n "${MIRROR}" ]; then \
         echo "apk: 使用指定软件源 ${MIRROR}"; \
         sed -i -E "s#(https?://)[^/]+#\1${MIRROR}#g" /etc/apk/repositories; \
+        apk add --no-cache git curl ca-certificates su-exec shadow; \
+    elif apk add --no-cache git curl ca-certificates su-exec shadow; then \
+        echo "apk: 运行依赖安装成功（官方源）"; \
+    else \
+        echo "apk: 官方源失败，改用 mirrors.aliyun.com 重试…" >&2; \
+        sed -i -E "s#(https?://)[^/]+#\1mirrors.aliyun.com#g" /etc/apk/repositories; \
+        apk add --no-cache git curl ca-certificates su-exec shadow; \
     fi; \
-    apk add --no-cache git curl ca-certificates su-exec shadow; \
     if [ -n "${TZ}" ]; then \
         echo "时区：${TZ}"; \
         apk add --no-cache tzdata; \
