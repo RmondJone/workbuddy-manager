@@ -1,7 +1,7 @@
 import type {NextConfig} from 'next';
 
 const isExport = process.env.NEXT_OUTPUT_EXPORT === '1';
-const backend = process.env.NEXT_PUBLIC_BACKEND_BASE_URL || 'http://127.0.0.1:7864';
+const backend = process.env.NEXT_PUBLIC_BACKEND_BASE_URL || 'http://127.0.0.1:7800';
 
 // 子路径部署：构建时设 NEXT_PUBLIC_BASE_PATH=/workbuddy-manager。
 // 留空即根路径部署（默认），此时不设置 basePath，产物与改动前逐字节一致。

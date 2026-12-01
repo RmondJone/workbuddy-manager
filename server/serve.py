@@ -9,7 +9,7 @@
 具体 IPv6、localhost）保持 uvicorn 原有行为不变。
 
 用法（由 windows\\*.ps1 调用）：
-    python -m server.serve --host :: --port 7864 --env-file .env
+    python -m server.serve --host :: --port 7800 --env-file .env
 """
 from __future__ import annotations
 
@@ -46,7 +46,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description='启动 WorkBuddy Manager 管理端')
     # 默认值只作兜底：实际 host/port 由启动脚本从 .env 解析后传入
     parser.add_argument('--host', default='127.0.0.1')
-    parser.add_argument('--port', type=int, default=7864)
+    parser.add_argument('--port', type=int, default=7800)
     parser.add_argument('--env-file', default='.env')
     args = parser.parse_args()
 

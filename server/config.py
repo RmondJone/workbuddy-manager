@@ -33,7 +33,7 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return v in ('1', 'true', 'yes', 'on')
 
 
-PORT = _env_int('WB_MANAGER_PORT', 7864)
+PORT = _env_int('WB_MANAGER_PORT', 7800)
 HOST = _env('WB_MANAGER_HOST', '0.0.0.0')
 
 # 上游 workbuddy2api（Go）

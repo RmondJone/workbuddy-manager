@@ -256,7 +256,7 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     WB_RUN_MODE=docker \
     WB_MANAGER_HOST=0.0.0.0 \
-    WB_MANAGER_PORT=7864 \
+    WB_MANAGER_PORT=7800 \
     WB_INSTALL_DIR=/app \
     WB_DATA_DIR=/app/data \
     WB_STATIC_DIR=/app/web/out \
@@ -344,9 +344,9 @@ RUN addgroup -g 10001 app \
 # 业务进程始终是非 root（详见 deploy/docker-entrypoint.sh）。
 ENTRYPOINT ["/app/deploy/docker-entrypoint.sh"]
 
-EXPOSE 7864
+EXPOSE 7800
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -fsS http://127.0.0.1:7864/api/healthz || exit 1
+    CMD curl -fsS "http://127.0.0.1:${WB_MANAGER_PORT:-7800}/api/healthz" || exit 1
 
-CMD ["python", "-m", "uvicorn", "server.main:app", "--host", "0.0.0.0", "--port", "7864", "--timeout-graceful-shutdown", "20"]
+CMD ["sh", "-c", "exec python -m uvicorn server.main:app --host \"${WB_MANAGER_HOST:-0.0.0.0}\" --port \"${WB_MANAGER_PORT:-7800}\" --timeout-graceful-shutdown 20"]

@@ -2,16 +2,16 @@
 #
 # 用法：
 #   1) docker compose -f docker-compose.full.yml up -d
-#   2) 浏览器打开 http://<服务器IP>:7864
+#   2) 浏览器打开 http://<服务器IP>:7800
 #      首启未设 WB_ADMIN_PASSWORD 时，随机密码打印在容器日志：
 #      docker compose -f docker-compose.full.yml logs workbuddy-manager | grep -A2 密码
 #
 # 与 docker-compose.yml 的区别（选一个用，不要混）：
 #   · docker-compose.yml        只起管理端，上游由你自己部署（源码形态，可用容器内
 #                               的一键更新维护）。适合已有上游、或要跑多个分组池的人。
-#   · docker-compose.full.yml   **本文件**：管理端 + 上游各一个容器，全部用官方镜像，
+#   · docker-compose.full.yml   **本文件**：管理端本地构建 + 上游官方镜像各一个容器，
 #                               不需要在宿主机准备上游源码、不需要 chown、不需要挂
-#                               docker.sock。适合 NAS / 群晖 / 只想要「拉镜像即用」的人。
+#                               docker.sock。适合 NAS / 群晖 / 本地改代码后一条命令拉起。
 #
 # 为什么这样就不需要源码：
 #   · 任务脚本：管理端镜像构建期已从上游镜像取了一份（/app/upstream/scripts），
@@ -28,11 +28,24 @@
 
 services:
   workbuddy-manager:
-    image: ${WB_MANAGER_IMAGE:-ghcr.io/ithtelab/workbuddy-manager:latest}
+    build:
+      context: .
+      args:
+        ALPINE_MIRROR: ${ALPINE_MIRROR:-}
+        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
+        TZ: ${TZ:-Asia/Shanghai}
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
+        NPM_REGISTRY: ${NPM_REGISTRY:-}
+        DOCKER_CLI_BASE: ${DOCKER_CLI_BASE:-}
+        COMPOSE_URL_PREFIX: ${COMPOSE_URL_PREFIX:-}
+        BASE_PATH: ${BASE_PATH:-}
+    image: ${WB_MANAGER_IMAGE:-workbuddy-manager:latest}
+    pull_policy: build
     container_name: workbuddy-manager
     restart: unless-stopped
     environment:
       TZ: ${TZ:-Asia/Shanghai}
+      WB_MANAGER_PORT: "7800"
       # 单根布局：数据、上游配置、账号目录都在同一条挂载下（见下面 volumes）。
       # 这三项必须一起给，缺一个就会有一半功能落在空目录上。
       WB_DATA_DIR: /opt/workbuddy/manager
@@ -77,9 +90,9 @@ services:
       - ${WB_DATA_VOLUME:-./data}:/opt/workbuddy
     ports:
       # 只监听本机：管理端持有全部账号凭据，必须藏在反向代理之后。
-      - "127.0.0.1:7864:7864"
+      - "127.0.0.1:7800:7800"
     healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7864/api/healthz"]
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7800/api/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3

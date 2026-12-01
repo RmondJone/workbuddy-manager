@@ -1728,6 +1728,14 @@ class BundledUpstreamAssetsTest(unittest.TestCase):
 
         self.assertEqual(mgr['environment']['WB2API_BASE'], 'http://workbuddy2api:7863',
                          '同网络里要用服务名，不能用 host.docker.internal')
+        self.assertIn('build', mgr, '管理端应走本地构建，避免直接拉远程旧镜像')
+        self.assertEqual(mgr.get('pull_policy'), 'build',
+                         'up -d 未加 --build 时也应优先使用本地构建')
+        self.assertEqual(str(mgr['environment'].get('WB_MANAGER_PORT')), '7800')
+        self.assertTrue(any('7800:7800' in str(p) for p in (mgr.get('ports') or [])),
+                        '管理端对外端口应映射 7800')
+        self.assertIn('7800', ' '.join(mgr['healthcheck']['test']),
+                      'healthcheck 应探测 7800，否则上游 depends_on 会一直卡在 unhealthy')
         self.assertEqual(mgr['environment']['WB_UPSTREAM_CONFIG'],
                          '/opt/workbuddy/workbuddy2api/config.json')
         self.assertIn('10001', str(mgr['environment']['PUID']),
