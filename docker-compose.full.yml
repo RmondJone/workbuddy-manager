@@ -28,22 +28,9 @@
 
 services:
   workbuddy-manager:
-    build:
-      context: .
-      # 若服务器网桥 DNS / NAT 不通，可取消注释（需配合 COMPOSE_BAKE=false 使用，否则 bake 会拦截 host 权限），
-      # 或先执行 `docker build --network=host -t workbuddy-manager:latest .` 再 `docker compose -f docker-compose.full.yml up -d --no-build`
-      # network: host
-      args:
-        ALPINE_MIRROR: ${ALPINE_MIRROR:-}
-        DEBIAN_MIRROR: ${DEBIAN_MIRROR:-}
-        TZ: ${TZ:-Asia/Shanghai}
-        PIP_INDEX_URL: ${PIP_INDEX_URL:-}
-        NPM_REGISTRY: ${NPM_REGISTRY:-}
-        DOCKER_CLI_BASE: ${DOCKER_CLI_BASE:-}
-        COMPOSE_URL_PREFIX: ${COMPOSE_URL_PREFIX:-}
-        BASE_PATH: ${BASE_PATH:-}
-    image: ${WB_MANAGER_IMAGE:-workbuddy-manager:latest}
-    pull_policy: build
+    # 直接拉取 Docker Hub 预构建镜像，不在部署机上本地编译。
+    # 如需覆盖镜像引用，可在 .env 中设置 WB_MANAGER_IMAGE=<完整引用>。
+    image: ${WB_MANAGER_IMAGE:-guohanlin/workbuddy-manager:latest}
     container_name: workbuddy-manager
     restart: unless-stopped
     environment:

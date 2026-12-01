@@ -622,31 +622,31 @@ class DockerAssetsTest(unittest.TestCase):
                              f'.dockerignore 里的 {bad!r} 会连带排除前端源码与 out/')
 
     def test_compose_passes_npm_registry_arg(self) -> None:
-        """compose 要能传 npm 镜像源（国内构建前端时必需），且与 Dockerfile 对齐。"""
+        """compose 若保留 build 段则需透传 NPM_REGISTRY；若已切换预构建镜像则仅校验 Dockerfile 参数。"""
         import yaml
         dc = yaml.safe_load((_ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
-        args = (dc['services']['workbuddy-manager'].get('build') or {}).get('args') or {}
-        self.assertIn('NPM_REGISTRY', args, 'compose 没有暴露 NPM_REGISTRY')
+        mgr = dc['services']['workbuddy-manager']
+        if 'build' in mgr:
+            args = (mgr.get('build') or {}).get('args') or {}
+            self.assertIn('NPM_REGISTRY', args, 'compose 没有暴露 NPM_REGISTRY')
+        else:
+            self.assertIn('guohanlin/workbuddy-manager:latest', str(mgr.get('image', '')))
         df = (_ROOT / 'Dockerfile').read_text(encoding='utf-8')
         self.assertRegex(df, r'(?m)^ARG\s+NPM_REGISTRY',
-                         'Dockerfile 未声明 NPM_REGISTRY —— compose 传了也会被忽略')
+                         'Dockerfile 未声明 NPM_REGISTRY —— 手动构建传了也会被忽略')
 
     def test_compose_passes_mirror_and_base_path_args(self) -> None:
-        """镜像里的两个国外下载源、以及子路径前缀，同样要 compose ↔ Dockerfile 对齐。
-
-        这类「可选开关」最容易出的错法不是写坏，而是**只加了一边**：compose 里
-        列了参数、Dockerfile 却没声明同名 ARG —— docker 对多余的 build-arg 只是
-        忽略，于是用户填了值、构建照样卡在 download.docker.com / GitHub 上，
-        而且没有任何报错。这条与上面的 NPM_REGISTRY 同款。
-        """
+        """镜像里的国外下载源及子路径前缀在 Dockerfile 中声明；若 compose 含 build 段则需对齐。"""
         import yaml
         dc = yaml.safe_load((_ROOT / 'docker-compose.yml').read_text(encoding='utf-8'))
-        args = (dc['services']['workbuddy-manager'].get('build') or {}).get('args') or {}
+        mgr = dc['services']['workbuddy-manager']
         df = (_ROOT / 'Dockerfile').read_text(encoding='utf-8')
         for name in ('DOCKER_CLI_BASE', 'COMPOSE_URL_PREFIX', 'BASE_PATH'):
-            self.assertIn(name, args, f'compose 没有暴露 {name}')
+            if 'build' in mgr:
+                args = (mgr.get('build') or {}).get('args') or {}
+                self.assertIn(name, args, f'compose 没有暴露 {name}')
             self.assertRegex(df, rf'(?m)^ARG\s+{name}',
-                             f'Dockerfile 未声明 {name} —— compose 传了也会被忽略')
+                             f'Dockerfile 未声明 {name} —— 手动构建传了也会被忽略')
 
     def test_dockerfile_structure_checker_passes(self) -> None:
         """跑一遍 Dockerfile 结构自检（指令拼写 / 阶段引用 / shell 配平）。
@@ -1445,17 +1445,22 @@ class ComposeTimezoneWiringTest(unittest.TestCase):
 
     def test_build_arg_tz_exists(self) -> None:
         head = self.src[: self.src.index('environment:')]
-        self.assertIn('TZ:', head, '必须在 build.args 里传 TZ（决定装不装 tzdata）')
+        if 'build:' in head:
+            self.assertIn('TZ:', head, '必须在 build.args 里传 TZ（决定装不装 tzdata）')
+        else:
+            self.assertIn('guohanlin/workbuddy-manager:latest', head,
+                          '未走本地 build 时应使用预构建镜像')
 
     def test_runtime_and_build_tz_agree(self) -> None:
         head = self.src[: self.src.index('environment:')]
         tail = self.src[self.src.index('environment:'):]
-        build_tz = re.search(r'^\s+TZ:\s*"?([^"\n]+)"?', head, re.M)
         run_tz = re.search(r'^\s+TZ:\s*"?([^"\n]+)"?', tail, re.M)
-        self.assertIsNotNone(build_tz, 'build.args 缺 TZ')
         self.assertIsNotNone(run_tz, 'environment 缺 TZ')
-        self.assertEqual(build_tz.group(1).strip(), run_tz.group(1).strip(),
-                         'build 与 runtime 的 TZ 必须一致，否则会按错误时区分天')
+        if 'build:' in head:
+            build_tz = re.search(r'^\s+TZ:\s*"?([^"\n]+)"?', head, re.M)
+            self.assertIsNotNone(build_tz, 'build.args 缺 TZ')
+            self.assertEqual(build_tz.group(1).strip(), run_tz.group(1).strip(),
+                             'build 与 runtime 的 TZ 必须一致，否则会按错误时区分天')
 
     def test_admin_password_is_passed_from_env(self) -> None:
         """`.env` 里的 WB_ADMIN_PASSWORD 必须真的传进容器。
@@ -1467,9 +1472,9 @@ class ComposeTimezoneWiringTest(unittest.TestCase):
                       'compose 未透传 WB_ADMIN_PASSWORD，.env 里设的初始密码不生效')
 
     def test_image_name_can_be_overridden(self) -> None:
-        """镜像名可由 WB_MANAGER_IMAGE 覆盖，默认仍是本地构建产物名。"""
-        self.assertIn('${WB_MANAGER_IMAGE:-workbuddy-manager:latest}', self.src,
-                      '镜像名未参数化，无法改用预构建镜像')
+        """镜像名可由 WB_MANAGER_IMAGE 覆盖，默认使用 Docker Hub 预构建镜像。"""
+        self.assertIn('${WB_MANAGER_IMAGE:-guohanlin/workbuddy-manager:latest}', self.src,
+                      '镜像名未参数化或未指向预构建镜像')
 
 class EntrypointPermissionsTest(unittest.TestCase):
     """镜像入口按 PUID/PGID 对齐挂载目录属主（NAS 不用开 SSH，issue #30 复发）。
@@ -1728,9 +1733,11 @@ class BundledUpstreamAssetsTest(unittest.TestCase):
 
         self.assertEqual(mgr['environment']['WB2API_BASE'], 'http://workbuddy2api:7863',
                          '同网络里要用服务名，不能用 host.docker.internal')
-        self.assertIn('build', mgr, '管理端应走本地构建，避免直接拉远程旧镜像')
-        self.assertEqual(mgr.get('pull_policy'), 'build',
-                         'up -d 未加 --build 时也应优先使用本地构建')
+        self.assertNotIn('build', mgr, '管理端应直接拉取预构建镜像，不再本地构建')
+        self.assertNotEqual(mgr.get('pull_policy'), 'build',
+                            '不应设 pull_policy: build，否则 up -d 仍会触发本地编译')
+        self.assertIn('guohanlin/workbuddy-manager:latest', str(mgr.get('image', '')),
+                      '管理端默认应指向 guohanlin/workbuddy-manager:latest')
         self.assertEqual(str(mgr['environment'].get('WB_MANAGER_PORT')), '7800')
         self.assertTrue(any('7800:7800' in str(p) for p in (mgr.get('ports') or [])),
                         '管理端对外端口应映射 7800')
