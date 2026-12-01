@@ -105,6 +105,7 @@ PY
         fi
     fi
     if [ -n "${1:-}" ] && [ -n "${2:-}" ]; then
+        chown "$1:$2" "$_dir" 2>/dev/null || true
         chown -R "$1:$2" "$_dir/auths" "$_dir/data" 2>/dev/null || true
         if [ -f "$_cfg" ]; then
             chown "$1:$2" "$_cfg" 2>/dev/null || warn_fail "$_cfg"
@@ -134,6 +135,19 @@ if [ "${WB_FIX_OWNERSHIP:-1}" = "1" ] && [ "$(id -u)" = "0" ]; then
         chown -R "$PUID:$PGID" /app 2>/dev/null || warn_fail /app
     fi
 
+    # 单根挂载布局（/opt/workbuddy）：首次挂载时宿主目录可能归 root（0:0）或其它
+    # 宿主用户所有；只对实际挂载点做非递归 chown，确保降权后能在其下建子目录，
+    # 同时不误扫用户额外放进根目录的其它文件。
+    if is_mount /opt/workbuddy && needs_fix /opt/workbuddy; then
+        echo "[entrypoint] 修正 /opt/workbuddy 属主 → $PUID:$PGID" >&2
+        chown "$PUID:$PGID" /opt/workbuddy 2>/dev/null || warn_fail /opt/workbuddy
+    fi
+
+    # 提前创建实际的数据目录（例如 /opt/workbuddy/manager）：首次启动时它还不存在，
+    # 若留到降权后由 Python 的 DATA_DIR.mkdir() 创建，父目录属主不对就会 Permission denied。
+    _data_dir="${WB_DATA_DIR:-/app/data}"
+    mkdir -p "$_data_dir" 2>/dev/null || true
+
     # 数据目录递归修正。必须递归、也必须逐个看一眼：老部署里这些子目录可能已由
     # 上一次运行建成了 10001，之后换成 PUID=1026 时，只看顶层会误判「已经对了」
     # 而跳过 —— 结果 manager 目录仍是 10001，业务进程照样 Permission denied。
@@ -143,6 +157,15 @@ if [ "${WB_FIX_OWNERSHIP:-1}" = "1" ] && [ "$(id -u)" = "0" ]; then
             chown -R "$PUID:$PGID" "$d" 2>/dev/null || warn_fail "$d"
         fi
     done
+    case "$_data_dir" in
+        /app/data|/opt/workbuddy/manager|/opt/workbuddy/workbuddy2api) ;;
+        *)
+            if needs_fix "$_data_dir"; then
+                echo "[entrypoint] 修正 $_data_dir 属主 → $PUID:$PGID" >&2
+                chown -R "$PUID:$PGID" "$_data_dir" 2>/dev/null || warn_fail "$_data_dir"
+            fi
+            ;;
+    esac
 
     # 上游仓库目录只改顶层 + auths/ + config.json。
     # 不整棵递归：它是个 git 仓库，可能有上万个对象文件，每次启动遍历不划算；

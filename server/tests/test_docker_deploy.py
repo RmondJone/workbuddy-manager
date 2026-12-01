@@ -1510,6 +1510,18 @@ class EntrypointPermissionsTest(unittest.TestCase):
         self.assertIn('/proc/mounts', s,
                       '要按实际挂载点探测：只按目录是否存在判断，没挂载时也会误改属主')
 
+    def test_single_root_mount_and_data_dir_prepared_before_drop(self) -> None:
+        """单根挂载 /opt/workbuddy 首次归 root 时，必须修正挂载根并提前创建 WB_DATA_DIR。"""
+        s = self._script()
+        self.assertRegex(
+            s, r'is_mount /opt/workbuddy\s*&&\s*needs_fix /opt/workbuddy',
+            '单根挂载 /opt/workbuddy 本身也要修属主，否则降权后无法建 manager 子目录')
+        self.assertIn('WB_DATA_DIR', s,
+                      '入口脚本应提前创建并修正 WB_DATA_DIR，避免 DATA_DIR.mkdir() Permission denied')
+        drop_idx = s.index('exec su-exec')
+        self.assertLess(s.index('mkdir -p "$_data_dir"'), drop_idx,
+                        '创建 WB_DATA_DIR 必须在 su-exec 降权之前')
+
     def test_recursive_fix_survives_uid_change(self) -> None:
         """老部署把子目录建成了 10001，换 PUID 后只看顶层会误判「已经对了」。"""
         s = self._script()
